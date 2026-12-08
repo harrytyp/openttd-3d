@@ -8,4 +8,4 @@ runs:
     shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-    run: ${{ github.action_path }}/check.sh
+    run: bash ${{ github.action_path }}/check.sh
