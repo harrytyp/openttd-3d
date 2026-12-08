@@ -59,5 +59,8 @@ jobs:
       contents: read
 
     steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
     - name: Check annotations
       uses: ./.github/actions/annotation-check
