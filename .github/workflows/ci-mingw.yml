@@ -53,7 +53,9 @@ jobs:
         echo "::endgroup::"
 
         echo "::group::Unpack OpenGFX"
-        unzip opengfx-all.zip
+        # Do not rely on unzip: it is not part of a plain Git Bash environment and
+        # comes and goes with the MSYS2 packages of the runner image.
+        powershell -NoProfile -NonInteractive -Command "Expand-Archive -Force -LiteralPath 'opengfx-all.zip' -DestinationPath '.'"
         echo "::endgroup::"
 
         rm -f opengfx-all.zip
