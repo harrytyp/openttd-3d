@@ -13,6 +13,10 @@ on:
         required: false
         type: string
         default: ""
+      runner:
+        required: false
+        type: string
+        default: "macos-latest"
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
@@ -21,7 +25,7 @@ jobs:
   macos:
     name: CI
 
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner }}
     env:
       MACOSX_DEPLOYMENT_TARGET: 10.13
 

@@ -16,6 +16,11 @@ jobs:
         include:
         - arch: x64
           full_arch: x86_64
+          # Build x86_64 on an Intel runner instead of cross-compiling on the (arm64)
+          # macos-latest pool: the correct image for the target arch, and it avoids the
+          # arm64 pool, where provisioned runners intermittently never showed up and the
+          # job was cancelled (2026-12-07, 2026-12-11).
+          runner: macos-15-intel
 
     name: Mac OS (${{ matrix.arch }})
 
@@ -25,6 +30,7 @@ jobs:
     with:
       arch: ${{ matrix.arch }}
       full_arch: ${{ matrix.full_arch }}
+      runner: ${{ matrix.runner }}
 
   mingw:
     strategy:
