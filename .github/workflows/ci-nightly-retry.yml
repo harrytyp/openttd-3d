@@ -35,7 +35,7 @@ jobs:
         fi
 
         attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_attempt')
-        if [ "$attempt" -ge 3 ]; then
+        if [ "$attempt" -ge 5 ]; then
           echo "Run $run_id was already re-run $attempt times; not trying again."
           exit 0
         fi
