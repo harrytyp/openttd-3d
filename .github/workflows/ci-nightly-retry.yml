@@ -1,0 +1,53 @@
+name: CI - Nightly Retry
+
+on:
+  schedule:
+  # One hour after CI - Nightly, so a run that was marked failed by a provisioning flake
+  # gets another attempt the same morning instead of staying red until the next night.
+  - cron: '45 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  retry:
+    name: Retry nightly run after runner provisioning flake
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: write
+
+    steps:
+    - name: Re-run the latest nightly if jobs were cancelled before getting a runner
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+
+        # GitHub occasionally fails to hand out a macOS runner: the job stays queued and is
+        # then cancelled without ever being assigned to a runner, which marks the whole
+        # nightly as failed although nothing was built. No workflow change can turn such a
+        # run green, so just re-run the failed jobs, at most twice.
+        run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci-nightly.yml --limit 1 \
+                   --json databaseId,conclusion \
+                   --jq '.[0] | select(.conclusion == "failure") | .databaseId')
+        if [ -z "$run_id" ]; then
+          echo "Latest nightly run is not failed; nothing to do."
+          exit 0
+        fi
+
+        attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_attempt')
+        if [ "$attempt" -ge 3 ]; then
+          echo "Run $run_id was already re-run $attempt times; not trying again."
+          exit 0
+        fi
+
+        infra_only=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
+          --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+                | length > 0
+                  and all(.[]; .conclusion == "cancelled" and ((.runner_name // "") == ""))')
+        if [ "$infra_only" != "true" ]; then
+          echo "Run $run_id has real failures; not re-running."
+          exit 0
+        fi
+
+        echo "Run $run_id only has jobs cancelled before getting a runner; re-running (attempt $((attempt + 1)))."
+        gh run rerun "$run_id" --repo "$GITHUB_REPOSITORY" --failed
