@@ -16,7 +16,7 @@ jobs:
       actions: write
 
     steps:
-    - name: Re-run the latest nightly if jobs were cancelled before getting a runner
+    - name: Re-run failed runs that only lost jobs to runner provisioning
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -24,30 +24,34 @@ jobs:
 
         # GitHub occasionally fails to hand out a macOS runner: the job stays queued and is
         # then cancelled without ever being assigned to a runner, which marks the whole
-        # nightly as failed although nothing was built. No workflow change can turn such a
-        # run green, so just re-run the failed jobs, at most twice.
-        run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci-nightly.yml --limit 1 \
-                   --json databaseId,conclusion \
-                   --jq '.[0] | select(.conclusion == "failure") | .databaseId')
-        if [ -z "$run_id" ]; then
-          echo "Latest nightly run is not failed; nothing to do."
-          exit 0
-        fi
+        # run as failed although nothing was built. No workflow change can turn such a
+        # run green, so just re-run the failed jobs, at most twice. This hits the nightly
+        # as well as push/PR builds, so check the latest run of every build workflow:
+        # a red push build stays red until the next push otherwise.
+        for workflow in ci-nightly.yml ci-build.yml; do
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --limit 1 \
+                     --json databaseId,conclusion \
+                     --jq '.[0] | select(.conclusion == "failure") | .databaseId')
+          if [ -z "$run_id" ]; then
+            echo "$workflow: latest run is not failed; nothing to do."
+            continue
+          fi
 
-        attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_attempt')
-        if [ "$attempt" -ge 5 ]; then
-          echo "Run $run_id was already re-run $attempt times; not trying again."
-          exit 0
-        fi
+          attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_attempt')
+          if [ "$attempt" -ge 5 ]; then
+            echo "$workflow: run $run_id was already re-run $attempt times; not trying again."
+            continue
+          fi
 
-        infra_only=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
-          --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
-                | length > 0
-                  and all(.[]; .conclusion == "cancelled" and ((.runner_name // "") == ""))')
-        if [ "$infra_only" != "true" ]; then
-          echo "Run $run_id has real failures; not re-running."
-          exit 0
-        fi
+          infra_only=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
+            --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+                  | length > 0
+                    and all(.[]; .conclusion == "cancelled" and ((.runner_name // "") == ""))')
+          if [ "$infra_only" != "true" ]; then
+            echo "$workflow: run $run_id has real failures; not re-running."
+            continue
+          fi
 
-        echo "Run $run_id only has jobs cancelled before getting a runner; re-running (attempt $((attempt + 1)))."
-        gh run rerun "$run_id" --repo "$GITHUB_REPOSITORY" --failed
+          echo "$workflow: run $run_id only has jobs cancelled before getting a runner; re-running (attempt $((attempt + 1)))."
+          gh run rerun "$run_id" --repo "$GITHUB_REPOSITORY" --failed
+        done
